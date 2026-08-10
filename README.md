@@ -97,3 +97,15 @@ Notes and next steps:
 Primary carer enforcement
 -------------------------
 Some operations (creating kids, inviting carers, and creating new carer accounts) are restricted to the "primary" carer. The API enforces this by checking the logged-in carer's `is_primary` flag. Make sure the primary carer account is set in your `carers` table (the first registered carer can be marked primary).
+
+Email queue & secure downloads
+------------------------------
+This repo includes a small DB-backed email queue and a worker script for reliability:
+
+- Add the `email_queue` table via `migrations.sql`.
+- Use `lib/mailer_queue.php::enqueue_email()` to queue emails (reset invites already enqueue).
+- Run the worker regularly (cron or systemd) to send outgoing mail:
+
+	php scripts/process_mail_queue.php
+
+Uploads are placed in `storage/uploads/` (outside the webroot) and served through `download.php` using HMAC-signed URLs. Set `secret_key` in `config.php` to a secure random string. The worker and queue are intentionally simple; for production you may prefer a more robust queue (Redis, RabbitMQ) and retry/backoff logic.

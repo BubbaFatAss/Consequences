@@ -116,6 +116,21 @@ CREATE TABLE IF NOT EXISTS password_resets (
   FOREIGN KEY (carer_id) REFERENCES carers(id) ON DELETE CASCADE
 );
 
+-- Email queue table for background sending
+CREATE TABLE IF NOT EXISTS email_queue (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  to_email VARCHAR(255) NOT NULL,
+  subject VARCHAR(255) NOT NULL,
+  body TEXT NOT NULL,
+  alt_body TEXT NULL,
+  headers TEXT NULL,
+  attempts INT DEFAULT 0,
+  last_error TEXT NULL,
+  status ENUM('pending','sent','failed') DEFAULT 'pending',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NULL
+);
+
 -- Example for existing DBs:
 -- CREATE TABLE password_resets (id INT AUTO_INCREMENT PRIMARY KEY, carer_id INT NOT NULL, token VARCHAR(128) NOT NULL, expires_at DATETIME NOT NULL, used TINYINT(1) DEFAULT 0, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP);
 

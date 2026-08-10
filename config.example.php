@@ -44,4 +44,7 @@ return [
     ],
     // Allowed CORS origins (array) - set to [] to disable CORS or specify origins
     'allowed_origins' => [],
+    // Secret key used for signing download URLs and other HMAC needs
+    // Set to a long random string in your config.php
+    'secret_key' => 'please-change-me-to-a-random-string',
 ];

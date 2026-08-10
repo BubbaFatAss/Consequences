@@ -172,44 +172,15 @@ if ($segments[0] === 'api') {
             $ins->execute([$c['id'],$token,$expires]);
             $url = $cfg['base_url'] . '/reset.php?t=' . $token;
 
-            // if SMTP configured, attempt to send via PHPMailer
-            $sent = false;
-            if (!empty($cfg['smtp']['host']) && class_exists('\PHPMailer\PHPMailer\PHPMailer')){
-                try{
-                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
-                    // SMTP config
-                    $mail->isSMTP();
-                    $mail->Host = $cfg['smtp']['host'];
-                    $mail->SMTPAuth = !empty($cfg['smtp']['user']);
-                    if (!empty($cfg['smtp']['user'])) $mail->Username = $cfg['smtp']['user'];
-                    if (!empty($cfg['smtp']['pass'])) $mail->Password = $cfg['smtp']['pass'];
-                    $mail->SMTPSecure = $cfg['smtp']['secure'] ?? 'tls';
-                    $mail->Port = $cfg['smtp']['port'] ?? 587;
-                    $mail->setFrom($cfg['smtp']['from_email'] ?? 'no-reply@localhost', $cfg['smtp']['from_name'] ?? 'Consequences');
-                    $mail->addAddress($d['email']);
-                    $mail->isHTML(true);
-                    $mail->Subject = 'Password reset for Consequences';
-                    $mail->Body = "<p>Hello,</p><p>Use the link below to reset your password (valid for 1 hour):</p><p><a href=\"{$url}\">Reset password</a></p>";
-                    $mail->AltBody = "Reset your password: {$url}";
-                    $mail->send();
-                    $sent = true;
-                }catch(Exception $e){
-                    // fall back to returning token for testing
-                    $sent = false;
-                }
-            }
-
-            if ($sent){
-                json(['ok'=>1,'sent'=>1]);
-            } else {
-                // In non-production, optionally return the reset token for testing when configured in debug
-                $ret = ['ok'=>1,'sent'=>0];
-                if (!empty($cfg['debug']['return_reset_token'])){
-                    $ret['reset_url'] = $url;
-                    $ret['token'] = $token;
-                }
-                json($ret);
-            }
+            // Enqueue reset email for background processing
+            require_once __DIR__ . '/lib/mailer_queue.php';
+            $subject = 'Password reset for Consequences';
+            $body = "<p>Hello,</p><p>Use the link below to reset your password (valid for 1 hour):</p><p><a href=\"{$url}\">Reset password</a></p>";
+            $alt = "Reset your password: {$url}";
+            $eid = enqueue_email($d['email'], $subject, $body, $alt, null);
+            $ret = ['ok'=>1,'queued'=> (bool)$eid];
+            if (!empty($cfg['debug']['return_reset_token'])){ $ret['reset_url'] = $url; $ret['token'] = $token; }
+            json($ret);
         }
 
         if ($act === 'reset' && $method === 'POST'){
@@ -310,32 +281,12 @@ if ($segments[0] === 'api') {
             $sth = db()->prepare('INSERT INTO invites (kid_id, carer_email, token, created_at) VALUES (?, ?, ?, NOW())');
             $sth->execute([$d['kid_id'] ?? null, $d['carer_email'] ?? null, $token]);
             $url = $cfg['base_url'] . '/carer.php?invite=' . $token;
-            $sent = false;
-            if (!empty($cfg['smtp']['host']) && class_exists('\PHPMailer\PHPMailer\PHPMailer')){
-                try{
-                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
-                    $mail->isSMTP();
-                    $mail->Host = $cfg['smtp']['host'];
-                    $mail->SMTPAuth = !empty($cfg['smtp']['user']);
-                    if (!empty($cfg['smtp']['user'])) $mail->Username = $cfg['smtp']['user'];
-                    if (!empty($cfg['smtp']['pass'])) $mail->Password = $cfg['smtp']['pass'];
-                    $mail->SMTPSecure = $cfg['smtp']['secure'] ?? 'tls';
-                    $mail->Port = $cfg['smtp']['port'] ?? 587;
-                    $mail->setFrom($cfg['smtp']['from_email'] ?? 'no-reply@localhost', $cfg['smtp']['from_name'] ?? 'Consequences');
-                    $mail->addAddress($d['carer_email']);
-                    $mail->isHTML(true);
-                    $mail->Subject = 'You are invited to Consequences';
-                    $mail->Body = "<p>You have been invited to join the Consequences app. Click the link to accept:</p><p><a href=\"{$url}\">Accept invite</a></p>";
-                    $mail->AltBody = "Accept invite: {$url}";
-                    $mail->send();
-                    $sent = true;
-                }catch(Exception $e){
-                    // don't leak details
-                    $sent = false;
-                }
-            }
-            // Do not return the token in production. Return ok and whether email sent.
-            json(['ok'=>1,'sent'=> $sent ? 1 : 0]);
+            require_once __DIR__ . '/lib/mailer_queue.php';
+            $subject = 'You are invited to Consequences';
+            $body = "<p>You have been invited to join the Consequences app. Click the link to accept:</p><p><a href=\"{$url}\">Accept invite</a></p>";
+            $alt = "Accept invite: {$url}";
+            $eid = enqueue_email($d['carer_email'], $subject, $body, $alt, null);
+            json(['ok'=>1,'queued'=> (bool)$eid]);
         }
     }
 
@@ -439,11 +390,19 @@ if ($segments[0] === 'api') {
             if (!in_array($mime, $allowed)) json(['error'=>'invalid file type']);
             $ext = pathinfo($up['name'], PATHINFO_EXTENSION);
             $name = bin2hex(random_bytes(8)) . '.' . $ext;
-            $dest = $cfg['upload_dir'] . DIRECTORY_SEPARATOR . $name;
+            // store outside webroot in storage/uploads
+            $storage = __DIR__ . '/storage/uploads';
+            if (!is_dir($storage)) mkdir($storage, 0755, true);
+            $dest = $storage . DIRECTORY_SEPARATOR . $name;
             if (!move_uploaded_file($up['tmp_name'], $dest)) json(['error' => 'upload failed']);
-            // set safe permissions
             @chmod($dest, 0644);
-            json(['url' => $cfg['base_url'] . '/uploads/' . $name]);
+            // generate signed URL to download.php
+            $expires = time() + 60*60*24; // 24 hours
+            $secret = $cfg['secret_key'] ?? null;
+            if (!$secret) json(['error'=>'server_not_configured']);
+            $sig = hash_hmac('sha256', $name . '|' . $expires, $secret);
+            $download = $cfg['base_url'] . '/download.php?file=' . urlencode($name) . '&expires=' . $expires . '&sig=' . $sig;
+            json(['url' => $download]);
         }
     }
 
