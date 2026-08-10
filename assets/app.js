@@ -1,5 +1,8 @@
+let csrfToken = null;
 async function api(path, opts={}){
-  const res = await fetch('/consequences/api.php/api/'+path, Object.assign({headers:{'Content-Type':'application/json'}}, opts));
+  const headers = Object.assign({'Content-Type':'application/json'}, (opts.headers||{}));
+  if (csrfToken) headers['X-CSRF-Token'] = csrfToken;
+  const res = await fetch('/consequences/api.php/api/'+path, Object.assign({}, opts, {headers}));
   return res.json();
 }
 
@@ -11,6 +14,8 @@ document.addEventListener('DOMContentLoaded', ()=>{
     if (!whoamiEl) return;
     const r = await api('auth/whoami');
     if (r.carer) {
+      csrfToken = r.csrf_token || r.csrfToken || csrfToken;
+      window.csrfToken = csrfToken;
       whoamiEl.innerHTML = `<div>Signed in as <strong>${r.carer.name||r.carer.email}</strong> ${r.carer.is_primary?'<em>(Primary)</em>':''} <button id="logout">Logout</button></div>`;
       document.getElementById('logout').addEventListener('click', async ()=>{ await api('auth/logout',{method:'POST'}); refreshWhoami(); });
     } else {

@@ -44,6 +44,20 @@ Security & next steps:
 	- Use HTTPS (Dreamhost provides LetsEncrypt) and set secure cookies.
 	- Implement email sending for invites via PHPMailer (SMTP) or Dreamhost mail.
 
+	SMTP / Email configuration
+	--------------------------
+	You can configure SMTP in `config.php` to enable password reset emails (PHPMailer is included via Composer). Open `config.php` and set the `smtp` section:
+
+	- `smtp.host` - your SMTP host (e.g. smtp.yourhost.com)
+	- `smtp.port` - usually 587 (TLS) or 465 (SSL)
+	- `smtp.user` - SMTP username (leave blank to attempt unauthenticated SMTP)
+	- `smtp.pass` - SMTP password
+	- `smtp.secure` - `tls` or `ssl` (or empty for no encryption)
+	- `smtp.from_email` - the from address used in reset emails
+	- `smtp.from_name` - the from display name
+
+	If SMTP is configured and PHPMailer is available (run `composer install`), the API will send reset emails. If SMTP is not configured the API will return the reset token and URL in the response for testing (do not do this in production).
+
 Dreamhost-specific notes:
 - Upload the repository into `~/domains/yourdomain.com/public_html/consequences/` or a subdirectory.
 - Create a MySQL database via Dreamhost Panel and run `migrations.sql` in phpMyAdmin.
@@ -67,3 +81,6 @@ If you want, I can now:
 
 Notes and next steps:
 - This is a scaffold to get you started. After you deploy and test, I can add more features (email via SMTP using PHPMailer, image resizing, full security hardening, richer UI and animations, unit tests).
+Primary carer enforcement
+-------------------------
+Some operations (creating kids, inviting carers, and creating new carer accounts) are restricted to the "primary" carer. The API enforces this by checking the logged-in carer's `is_primary` flag. Make sure the primary carer account is set in your `carers` table (the first registered carer can be marked primary).

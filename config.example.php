@@ -11,4 +11,14 @@ return [
     'base_url' => 'https://yourdomain.example/consequences',
     'kid_cookie_days' => 365,
     'upload_dir' => __DIR__ . '/uploads',
+    // Optional SMTP configuration for sending emails (password resets, invites)
+    'smtp' => [
+        'host' => '',
+        'port' => 587,
+        'user' => '',
+        'pass' => '',
+        'secure' => 'tls', // or 'ssl' or ''
+        'from_email' => 'no-reply@yourdomain.com',
+        'from_name' => 'Consequences App',
+    ],
 ];

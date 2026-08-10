@@ -1,9 +1,17 @@
 <?php
 require_once __DIR__ . '/db.php';
 $cfg = require __DIR__ . '/config.php';
+// try to load composer autoload for PHPMailer if present
+if (file_exists(__DIR__ . '/vendor/autoload.php')) {
+    require_once __DIR__ . '/vendor/autoload.php';
+}
 
 // use PHP session for carer auth
 if (session_status() === PHP_SESSION_NONE) session_start();
+// ensure a CSRF token exists for this session
+if (empty($_SESSION['csrf_token'])) {
+    $_SESSION['csrf_token'] = bin2hex(random_bytes(16));
+}
 
 $method = $_SERVER['REQUEST_METHOD'];
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
@@ -18,6 +26,33 @@ $segments = array_values(array_filter(explode('/', $path)));
 
 // tiny auth: in a real app use sessions and hashed passwords; here we use passed `carer_id` for simplicity
 function get_json() { return json_decode(file_get_contents('php://input'), true) ?: []; }
+
+// simple CSRF validator: checks X-CSRF-Token header or csrf_token in JSON body
+function require_csrf(){
+    if (empty($_SESSION['csrf_token'])){
+        http_response_code(403);
+        json(['error'=>'no_csrf']);
+        exit;
+    }
+    $header = $_SERVER['HTTP_X_CSRF_TOKEN'] ?? null;
+    $body = get_json();
+    $token = $header ?: ($body['csrf_token'] ?? null);
+    if (empty($token) || !hash_equals($_SESSION['csrf_token'], $token)){
+        http_response_code(403);
+        json(['error'=>'invalid_csrf']);
+        exit;
+    }
+}
+
+// check whether the current session carer is primary
+function current_carer_is_primary(){
+    $id = $_SESSION['carer_id'] ?? null;
+    if (!$id) return false;
+    $sth = db()->prepare('SELECT is_primary FROM carers WHERE id = ?');
+    $sth->execute([$id]);
+    $r = $sth->fetch();
+    return !empty($r['is_primary']);
+}
 
 if (count($segments) === 0) {
     echo "Consequences API";
@@ -41,6 +76,9 @@ if ($segments[0] === 'api') {
             json($sth->fetchAll());
         }
         if ($method === 'POST') {
+            if (!$current_carer) json(['error'=>'unauthenticated']);
+            if (!current_carer_is_primary()) json(['error'=>'forbidden','message'=>'primary carer required']);
+            require_csrf();
             $data = get_json();
             $sth = db()->prepare('INSERT INTO kids (name, token, created_at) VALUES (?, ?, NOW())');
             $token = bin2hex(random_bytes(8));
@@ -81,6 +119,7 @@ if ($segments[0] === 'api') {
         }
 
         if ($act === 'logout' && $method === 'POST') {
+            require_csrf();
             // clear session
             $_SESSION = [];
             if (ini_get('session.use_cookies')){
@@ -98,7 +137,7 @@ if ($segments[0] === 'api') {
             $sth = db()->prepare('SELECT id,name,email,is_primary FROM carers WHERE id = ?');
             $sth->execute([$id]);
             $carer = $sth->fetch();
-            json(['carer'=>$carer]);
+            json(['carer'=>$carer,'csrf_token'=>$_SESSION['csrf_token']]);
         }
         
         if ($act === 'request_reset' && $method === 'POST'){
@@ -112,9 +151,41 @@ if ($segments[0] === 'api') {
             $expires = (new DateTime('+1 hour'))->format('Y-m-d H:i:s');
             $ins = db()->prepare('INSERT INTO password_resets (carer_id,token,expires_at,created_at) VALUES (?, ?, ?, NOW())');
             $ins->execute([$c['id'],$token,$expires]);
-            // In production send email with reset link; return token here for testing
             $url = $cfg['base_url'] . '/reset.php?t=' . $token;
-            json(['ok'=>1,'reset_url'=>$url,'token'=>$token]);
+
+            // if SMTP configured, attempt to send via PHPMailer
+            $sent = false;
+            if (!empty($cfg['smtp']['host']) && class_exists('\PHPMailer\PHPMailer\PHPMailer')){
+                try{
+                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+                    // SMTP config
+                    $mail->isSMTP();
+                    $mail->Host = $cfg['smtp']['host'];
+                    $mail->SMTPAuth = !empty($cfg['smtp']['user']);
+                    if (!empty($cfg['smtp']['user'])) $mail->Username = $cfg['smtp']['user'];
+                    if (!empty($cfg['smtp']['pass'])) $mail->Password = $cfg['smtp']['pass'];
+                    $mail->SMTPSecure = $cfg['smtp']['secure'] ?? 'tls';
+                    $mail->Port = $cfg['smtp']['port'] ?? 587;
+                    $mail->setFrom($cfg['smtp']['from_email'] ?? 'no-reply@localhost', $cfg['smtp']['from_name'] ?? 'Consequences');
+                    $mail->addAddress($d['email']);
+                    $mail->isHTML(true);
+                    $mail->Subject = 'Password reset for Consequences';
+                    $mail->Body = "<p>Hello,</p><p>Use the link below to reset your password (valid for 1 hour):</p><p><a href=\"{$url}\">Reset password</a></p>";
+                    $mail->AltBody = "Reset your password: {$url}";
+                    $mail->send();
+                    $sent = true;
+                }catch(Exception $e){
+                    // fall back to returning token for testing
+                    $sent = false;
+                }
+            }
+
+            if ($sent){
+                json(['ok'=>1,'sent'=>1]);
+            } else {
+                // return reset URL/token for testing when SMTP not configured or send failed
+                json(['ok'=>1,'reset_url'=>$url,'token'=>$token]);
+            }
         }
 
         if ($act === 'reset' && $method === 'POST'){
@@ -162,6 +233,8 @@ if ($segments[0] === 'api') {
         }
         if ($method === 'POST') {
             if (!$current_carer) json(['error'=>'unauthenticated']);
+            if (!current_carer_is_primary()) json(['error'=>'forbidden','message'=>'primary carer required']);
+            require_csrf();
             $d = get_json();
             $sth = db()->prepare('INSERT INTO actions (kid_id, carer_id, title, positive, negative, end_date, stars_value, ongoing, auto_result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())');
             $sth->execute([
@@ -194,6 +267,9 @@ if ($segments[0] === 'api') {
             json($sth->fetchAll());
         }
         if ($method === 'POST') {
+            if (!$current_carer) json(['error'=>'unauthenticated']);
+            if (!current_carer_is_primary()) json(['error'=>'forbidden','message'=>'primary carer required']);
+            require_csrf();
             $d = get_json();
             $sth = db()->prepare('INSERT INTO carers (name,email,is_primary,created_at) VALUES (?, ?, ?, NOW())');
             $sth->execute([$d['name'] ?? '', $d['email'] ?? null, !empty($d['is_primary'])?1:0]);
@@ -203,6 +279,8 @@ if ($segments[0] === 'api') {
 
     if ($resource === 'invites') {
         if ($method === 'POST') {
+            if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_csrf();
             $d = get_json();
             $token = bin2hex(random_bytes(10));
             $sth = db()->prepare('INSERT INTO invites (kid_id, carer_email, token, created_at) VALUES (?, ?, ?, NOW())');
@@ -216,6 +294,7 @@ if ($segments[0] === 'api') {
     if ($resource === 'stars') {
         if ($method === 'POST') {
             if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_csrf();
             $d = get_json();
             $sth = db()->prepare('INSERT INTO stars (kid_id, carer_id, value, reason, created_at) VALUES (?, ?, ?, ?, NOW())');
             $sth->execute([$d['kid_id'] ?? null, $current_carer, $d['value'] ?? 0, $d['reason'] ?? null]);
@@ -233,6 +312,7 @@ if ($segments[0] === 'api') {
     if ($resource === 'chats') {
         if ($method === 'POST') {
             if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_csrf();
             $d = get_json();
             $sth = db()->prepare('INSERT INTO chats (action_id, carer_id, message, attachment, created_at) VALUES (?, ?, ?, ?, NOW())');
             $sth->execute([$d['action_id'] ?? null, $current_carer, $d['message'] ?? null, $d['attachment'] ?? null]);
@@ -297,6 +377,8 @@ if ($segments[0] === 'api') {
 
     if ($resource === 'upload') {
         if ($method === 'POST') {
+            if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_csrf();
             if (empty($_FILES['file'])) json(['error' => 'no file']);
             $up = $_FILES['file'];
             $ext = pathinfo($up['name'], PATHINFO_EXTENSION);

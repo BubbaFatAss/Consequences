@@ -1,5 +1,7 @@
 async function api(path, opts={}){
-  const res = await fetch('/consequences/api.php/api/'+path, Object.assign({headers:{'Content-Type':'application/json'}}, opts));
+  const headers = Object.assign({'Content-Type':'application/json'}, (opts.headers||{}));
+  if (window.csrfToken) headers['X-CSRF-Token'] = window.csrfToken;
+  const res = await fetch('/consequences/api.php/api/'+path, Object.assign({}, opts, {headers}));
   return res.json();
 }
 
@@ -32,4 +34,6 @@ document.addEventListener('DOMContentLoaded', ()=>{
     const r = await api('auth/reset',{method:'POST', body:JSON.stringify(obj)});
     document.getElementById('reset-result').innerText = r.error ? ('Error: '+r.error) : 'Password updated';
   });
+  // fetch whoami to populate CSRF token for protected requests
+  api('auth/whoami').then(who=>{ if (who && who.csrf_token) window.csrfToken = who.csrf_token; }).catch(()=>{});
 });

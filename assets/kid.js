@@ -6,7 +6,9 @@ document.addEventListener('DOMContentLoaded', ()=>{
   const tokenBtn = document.getElementById('token-login');
 
   async function api(path, opts={}){
-    const res = await fetch('/consequences/api.php/api/'+path, Object.assign({headers:{'Content-Type':'application/json'}}, opts));
+    const headers = Object.assign({'Content-Type':'application/json'}, (opts.headers||{}));
+    if (window.csrfToken) headers['X-CSRF-Token'] = window.csrfToken;
+    const res = await fetch('/consequences/api.php/api/'+path, Object.assign({}, opts, {headers}));
     return res.json();
   }
   tokenBtn.addEventListener('click', async ()=>{
