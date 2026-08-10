@@ -31,6 +31,9 @@ if ($segments[0] === 'api') {
     header('Access-Control-Allow-Headers: Content-Type');
     if ($method === 'OPTIONS') exit;
 
+    // current authenticated carer (from session)
+    $current_carer = $_SESSION['carer_id'] ?? null;
+
     $resource = $segments[1] ?? '';
     if ($resource === 'kids') {
         if ($method === 'GET') {
@@ -158,11 +161,12 @@ if ($segments[0] === 'api') {
             json($actions);
         }
         if ($method === 'POST') {
+            if (!$current_carer) json(['error'=>'unauthenticated']);
             $d = get_json();
             $sth = db()->prepare('INSERT INTO actions (kid_id, carer_id, title, positive, negative, end_date, stars_value, ongoing, auto_result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())');
             $sth->execute([
                 $d['kid_id'] ?? null,
-                $d['carer_id'] ?? null,
+                $current_carer,
                 $d['title'] ?? '',
                 $d['positive'] ?? '',
                 $d['negative'] ?? '',
@@ -211,9 +215,10 @@ if ($segments[0] === 'api') {
 
     if ($resource === 'stars') {
         if ($method === 'POST') {
+            if (!$current_carer) json(['error'=>'unauthenticated']);
             $d = get_json();
             $sth = db()->prepare('INSERT INTO stars (kid_id, carer_id, value, reason, created_at) VALUES (?, ?, ?, ?, NOW())');
-            $sth->execute([$d['kid_id'] ?? null, $d['carer_id'] ?? null, $d['value'] ?? 0, $d['reason'] ?? null]);
+            $sth->execute([$d['kid_id'] ?? null, $current_carer, $d['value'] ?? 0, $d['reason'] ?? null]);
             json(['id'=>db()->lastInsertId()]);
         }
         if ($method === 'GET') {
@@ -227,9 +232,10 @@ if ($segments[0] === 'api') {
 
     if ($resource === 'chats') {
         if ($method === 'POST') {
+            if (!$current_carer) json(['error'=>'unauthenticated']);
             $d = get_json();
             $sth = db()->prepare('INSERT INTO chats (action_id, carer_id, message, attachment, created_at) VALUES (?, ?, ?, ?, NOW())');
-            $sth->execute([$d['action_id'] ?? null, $d['carer_id'] ?? null, $d['message'] ?? null, $d['attachment'] ?? null]);
+            $sth->execute([$d['action_id'] ?? null, $current_carer, $d['message'] ?? null, $d['attachment'] ?? null]);
             json(['id'=>db()->lastInsertId()]);
         }
         if ($method === 'GET') {

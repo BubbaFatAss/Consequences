@@ -10,18 +10,23 @@ Goals:
 
 This repo contains a working skeleton. Edit `config.php` to point to your database and domain, run the SQL in `migrations.sql`, upload to Dreamhost (public_html or a subdirectory), and set the cron job as described.
 
-Files:
-- `config.php` — DB and site config
-- `db.php` — PDO helper
-- `api.php` — REST-ish endpoints for clients
-- `index.php` — landing / login
-- `admin.php` — primary carer dashboard (basic UI)
-- `carer.php` — carer dashboard (basic UI)
-- `kid.php` — kid view (token based)
-- `uploads/` — public uploads directory (create and chmod 755/775)
-- `migrations.sql` — SQL to create tables
-- `cron.php` — run daily to auto-close actions
-- `assets/` — CSS/JS and small audio
+
+Authentication:
+- The API now uses PHP sessions for carer authentication. Endpoints that create or modify data as a carer require you to be logged in (session).
+- New endpoints:
+	- POST `/api/auth/register` {name,email,password}
+	- POST `/api/auth/login` {email,password}
+	- POST `/api/auth/logout`
+	- GET `/api/auth/whoami`
+	- POST `/api/auth/request_reset` {email} (returns reset URL for testing)
+	- POST `/api/auth/reset` {token,password}
+
+Protected endpoints (require login):
+- POST `/api/actions` — creates an action and sets the current carer as owner
+- POST `/api/stars` — adds stars, stored with the current carer
+- POST `/api/chats` — posts a chat message as the current carer
+
+Client-side code (`admin.php`, `carer.php`) contains simple login forms that post to the auth endpoints. For production, add CSRF protection and rate-limiting.
 
 Deployment quick steps (Dreamhost):
 1. Create a MySQL database in Dreamhost panel. Note DB name, user, password, host.
