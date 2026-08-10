@@ -44,6 +44,19 @@ Security & next steps:
 	- Use HTTPS (Dreamhost provides LetsEncrypt) and set secure cookies.
 	- Implement email sending for invites via PHPMailer (SMTP) or Dreamhost mail.
 
+Cookie, CORS and Upload configuration
+-------------------------------------
+The example config (`config.example.php`) now contains additional options:
+
+- `smtp` — SMTP settings for PHPMailer (host, port, user, pass, secure, from_email/name).
+- `debug.return_reset_token` — set to true only in local testing to return reset tokens in API responses.
+- `upload.max_size` — maximum upload size in bytes (default 5MB).
+- `upload.allowed_types` — an array of allowed MIME types for uploads (default images only).
+- `cookie` — session cookie options: `secure`, `httponly`, `samesite`, and `lifetime`.
+- `allowed_origins` — optional array of allowed CORS origins; when empty the API allows `*`.
+
+Make sure to set `cookie.secure` to true when using HTTPS in production, and restrict `allowed_origins` to your site domain(s).
+
 	SMTP / Email configuration
 	--------------------------
 	You can configure SMTP in `config.php` to enable password reset emails (PHPMailer is included via Composer). Open `config.php` and set the `smtp` section:

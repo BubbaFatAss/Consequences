@@ -26,4 +26,22 @@ return [
         // if true, API will return password reset tokens in responses for testing only
         'return_reset_token' => false,
     ],
+    // Upload settings
+    'upload' => [
+        // max upload size in bytes (default 5MB)
+        'max_size' => 5 * 1024 * 1024,
+        // allowed mime types
+        'allowed_types' => [
+            'image/jpeg', 'image/png', 'image/gif'
+        ],
+    ],
+    // Session / cookie options
+    'cookie' => [
+        'secure' => true,
+        'httponly' => true,
+        'samesite' => 'Lax',
+        'lifetime' => 0, // 0 = session cookie
+    ],
+    // Allowed CORS origins (array) - set to [] to disable CORS or specify origins
+    'allowed_origins' => [],
 ];

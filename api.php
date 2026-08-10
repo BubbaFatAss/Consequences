@@ -6,6 +6,18 @@ if (file_exists(__DIR__ . '/vendor/autoload.php')) {
     require_once __DIR__ . '/vendor/autoload.php';
 }
 
+// configure session cookie params from config before starting session
+$cookie_opts = $cfg['cookie'] ?? [];
+$secure = !empty($cookie_opts['secure']);
+$httponly = array_key_exists('httponly', $cookie_opts) ? (bool)$cookie_opts['httponly'] : true;
+$samesite = $cookie_opts['samesite'] ?? 'Lax';
+$lifetime = $cookie_opts['lifetime'] ?? 0;
+// PHP < 7.3 use session_set_cookie_params with separate params; use array where supported
+if (PHP_VERSION_ID >= 70300) {
+    session_set_cookie_params(['lifetime'=>$lifetime,'path'=>'/','domain'=>'','secure'=>$secure,'httponly'=>$httponly,'samesite'=>$samesite]);
+} else {
+    session_set_cookie_params($lifetime,'/');
+}
 // use PHP session for carer auth
 if (session_status() === PHP_SESSION_NONE) session_start();
 // ensure a CSRF token exists for this session
@@ -61,7 +73,14 @@ if (count($segments) === 0) {
 
 // endpoints: /api/kids, /api/kid_token, /api/actions, /api/upload
 if ($segments[0] === 'api') {
-    header('Access-Control-Allow-Origin: *');
+    // CORS: allow only configured origins if present, otherwise allow all
+    $allowed = $cfg['allowed_origins'] ?? [];
+    if (is_array($allowed) && count($allowed) > 0) {
+        $origin = $_SERVER['HTTP_ORIGIN'] ?? '';
+        if (in_array($origin, $allowed)) header('Access-Control-Allow-Origin: ' . $origin);
+    } else {
+        header('Access-Control-Allow-Origin: *');
+    }
     header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
     header('Access-Control-Allow-Headers: Content-Type, X-CSRF-Token');
     if ($method === 'OPTIONS') exit;
@@ -410,10 +429,20 @@ if ($segments[0] === 'api') {
             require_csrf();
             if (empty($_FILES['file'])) json(['error' => 'no file']);
             $up = $_FILES['file'];
+            // enforce max size
+            $max = $cfg['upload']['max_size'] ?? (5 * 1024 * 1024);
+            if ($up['size'] > $max) json(['error'=>'file too large']);
+            // verify mime type
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+            $mime = $finfo->file($up['tmp_name']);
+            $allowed = $cfg['upload']['allowed_types'] ?? ['image/jpeg','image/png','image/gif'];
+            if (!in_array($mime, $allowed)) json(['error'=>'invalid file type']);
             $ext = pathinfo($up['name'], PATHINFO_EXTENSION);
             $name = bin2hex(random_bytes(8)) . '.' . $ext;
             $dest = $cfg['upload_dir'] . DIRECTORY_SEPARATOR . $name;
             if (!move_uploaded_file($up['tmp_name'], $dest)) json(['error' => 'upload failed']);
+            // set safe permissions
+            @chmod($dest, 0644);
             json(['url' => $cfg['base_url'] . '/uploads/' . $name]);
         }
     }
