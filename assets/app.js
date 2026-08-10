@@ -4,6 +4,29 @@ async function api(path, opts={}){
 }
 
 document.addEventListener('DOMContentLoaded', ()=>{
+  // authentication UI (used by admin.php and carer.php)
+  const loginForm = document.getElementById('login-form');
+  const whoamiEl = document.getElementById('whoami');
+  async function refreshWhoami(){
+    if (!whoamiEl) return;
+    const r = await api('auth/whoami');
+    if (r.carer) {
+      whoamiEl.innerHTML = `<div>Signed in as <strong>${r.carer.name||r.carer.email}</strong> ${r.carer.is_primary?'<em>(Primary)</em>':''} <button id="logout">Logout</button></div>`;
+      document.getElementById('logout').addEventListener('click', async ()=>{ await api('auth/logout',{method:'POST'}); refreshWhoami(); });
+    } else {
+      whoamiEl.innerHTML = '';
+    }
+  }
+  refreshWhoami();
+  if (loginForm) loginForm.addEventListener('submit', async e=>{
+    e.preventDefault();
+    const fd = new FormData(loginForm);
+    const obj = { email: fd.get('email'), password: fd.get('password') };
+    const res = await api('auth/login', {method:'POST', body:JSON.stringify(obj)});
+    if (res.error) { alert('Login failed: ' + res.error); return; }
+    refreshWhoami();
+  });
+
   const addKid = document.getElementById('add-kid');
   if (addKid) addKid.addEventListener('submit', async e=>{
     e.preventDefault();

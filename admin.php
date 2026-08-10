@@ -15,6 +15,15 @@ $cfg = require __DIR__ . '/config.php';
 <body>
   <main>
     <h1>Primary Carer</h1>
+    <section id="auth-area">
+      <h2>Account</h2>
+      <div id="whoami"></div>
+      <form id="login-form">
+        <input name="email" placeholder="Email">
+        <input name="password" placeholder="Password" type="password">
+        <button>Login</button>
+      </form>
+    </section>
     <section>
       <h2>Add Kid</h2>
       <form id="add-kid">

@@ -2,6 +2,9 @@
 require_once __DIR__ . '/db.php';
 $cfg = require __DIR__ . '/config.php';
 
+// use PHP session for carer auth
+if (session_status() === PHP_SESSION_NONE) session_start();
+
 $method = $_SERVER['REQUEST_METHOD'];
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $base = parse_url($cfg['base_url'], PHP_URL_PATH) ?: '/';
@@ -40,6 +43,59 @@ if ($segments[0] === 'api') {
             $token = bin2hex(random_bytes(8));
             $sth->execute([$data['name'] ?? 'Kid', $token]);
             json(['id' => db()->lastInsertId(), 'token' => $token]);
+        }
+    }
+
+    if ($resource === 'auth') {
+        $act = $segments[2] ?? '';
+        if ($act === 'register' && $method === 'POST') {
+            $d = get_json();
+            if (empty($d['email']) || empty($d['password'])) json(['error'=>'email and password required']);
+            // check exists
+            $sth = db()->prepare('SELECT id FROM carers WHERE email = ?');
+            $sth->execute([$d['email']]);
+            if ($sth->fetch()) json(['error'=>'email exists']);
+            $hash = password_hash($d['password'], PASSWORD_DEFAULT);
+            $ins = db()->prepare('INSERT INTO carers (name,email,password_hash,is_primary,created_at) VALUES (?, ?, ?, ?, NOW())');
+            $ins->execute([$d['name'] ?? '', $d['email'], $hash, !empty($d['is_primary'])?1:0]);
+            $id = db()->lastInsertId();
+            $_SESSION['carer_id'] = $id;
+            json(['id'=>$id,'email'=>$d['email']]);
+        }
+
+        if ($act === 'login' && $method === 'POST') {
+            $d = get_json();
+            if (empty($d['email']) || empty($d['password'])) json(['error'=>'email and password required']);
+            $sth = db()->prepare('SELECT id,name,email,password_hash,is_primary FROM carers WHERE email = ?');
+            $sth->execute([$d['email']]);
+            $carer = $sth->fetch();
+            if (!$carer || empty($carer['password_hash']) || !password_verify($d['password'], $carer['password_hash'])){
+                json(['error'=>'invalid credentials']);
+            }
+            // login
+            $_SESSION['carer_id'] = $carer['id'];
+            json(['id'=>$carer['id'],'name'=>$carer['name'],'email'=>$carer['email'],'is_primary'=>$carer['is_primary']]);
+        }
+
+        if ($act === 'logout' && $method === 'POST') {
+            // clear session
+            $_SESSION = [];
+            if (ini_get('session.use_cookies')){
+                $params = session_get_cookie_params();
+                setcookie(session_name(), '', time() - 42000,
+                    $params['path'], $params['domain'], $params['secure'], $params['httponly']);
+            }
+            session_destroy();
+            json(['ok'=>1]);
+        }
+
+        if ($act === 'whoami' && $method === 'GET'){
+            $id = $_SESSION['carer_id'] ?? null;
+            if (!$id) json(['carer'=>null]);
+            $sth = db()->prepare('SELECT id,name,email,is_primary FROM carers WHERE id = ?');
+            $sth->execute([$id]);
+            $carer = $sth->fetch();
+            json(['carer'=>$carer]);
         }
     }
 

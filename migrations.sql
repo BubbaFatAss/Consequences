@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS carers (
   id INT AUTO_INCREMENT PRIMARY KEY,
   name VARCHAR(255) NOT NULL,
   email VARCHAR(255),
+  password_hash VARCHAR(255),
   is_primary TINYINT(1) DEFAULT 0,
   created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -100,4 +101,7 @@ CREATE TABLE IF NOT EXISTS action_levels (
 );
 
 -- If you already have an actions table, add this table and use API to create levels. No ALTER to actions required.
+
+-- To add password support to existing DB run:
+-- ALTER TABLE carers ADD COLUMN password_hash VARCHAR(255);
 
