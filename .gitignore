@@ -1,8 +1,14 @@
+# Local configuration should not be committed
 config.php
-/.env
-/.env.local
-/.env.*.local
+.env
+.env.local
+.env.*.local
+
+# Uploaded files and runtime storage
+storage/
 uploads/
-/.vscode/
+
+# Editor, node and vendor folders
+.vscode/
 node_modules/
 vendor/
