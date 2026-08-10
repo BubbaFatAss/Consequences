@@ -97,7 +97,8 @@ document.addEventListener('DOMContentLoaded', ()=>{
       });
       modalLevels.appendChild(btn);
     });
-    modal.style.display = 'block';
+    modal.classList.add('show');
+    modal.style.display = 'flex';
   }
 
   modalCancel.addEventListener('click', ()=>{ modal.style.display = 'none'; currentActionForModal = null; });
@@ -106,12 +107,18 @@ document.addEventListener('DOMContentLoaded', ()=>{
     const kid_id = localStorage.getItem('kid_id');
     await api('mark', {method:'POST', body:JSON.stringify({action_id, status, kid_id, level_id})});
     // update UI
-    modal.style.display = 'none';
+    modal.classList.remove('show');
+    setTimeout(()=> modal.style.display = 'none', 280);
     currentActionForModal = null;
     // reload
     loadKidActions(kid_id);
     loadStars(kid_id);
-    if (status === 'passed') showCelebrate('You did it!');
+    if (status === 'passed') {
+      playJingle();
+      spawnConfetti(26);
+      showCelebrate('You did it!');
+      pulseStars();
+    }
   }
 
   function showCelebrate(msg){
@@ -119,5 +126,45 @@ document.addEventListener('DOMContentLoaded', ()=>{
     document.getElementById('celebrate-text').textContent = msg;
     c.style.display = 'block';
     setTimeout(()=> c.style.display = 'none', 3000);
+  }
+
+  // visual helpers
+  function spawnConfetti(n){
+    const colors = ['#FF6B6B','#FFD93D','#6BCB77','#4D96FF','#9B8CFF'];
+    for(let i=0;i<n;i++){
+      const el = document.createElement('div');
+      el.className = 'confetti-piece';
+      el.style.left = Math.random()*100 + 'vw';
+      el.style.background = colors[Math.floor(Math.random()*colors.length)];
+      el.style.width = (8+Math.random()*12)+'px';
+      el.style.height = (10+Math.random()*18)+'px';
+      el.style.transform = 'rotate('+ (Math.random()*360)+'deg)';
+      document.body.appendChild(el);
+      setTimeout(()=> el.remove(), 2200);
+    }
+  }
+
+  function playJingle(){
+    try{
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.type = 'sine';
+      o.frequency.value = 880;
+      o.connect(g); g.connect(ctx.destination);
+      g.gain.value = 0.0001;
+      const now = ctx.currentTime;
+      g.gain.linearRampToValueAtTime(0.12, now + 0.02);
+      o.frequency.setValueAtTime(660, now + 0);
+      o.frequency.exponentialRampToValueAtTime(1320, now + 0.18);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.6);
+      o.start(now); o.stop(now + 0.65);
+    }catch(e){/*audio not available*/}
+  }
+
+  function pulseStars(){
+    const el = document.getElementById('star-count');
+    el.classList.add('star-pulse');
+    setTimeout(()=> el.classList.remove('star-pulse'), 900);
   }
 });

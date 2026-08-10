@@ -15,8 +15,32 @@ input,textarea,button{display:block;width:100%;margin:0.5rem 0;padding:0.6rem}
 
 /* modal */
 .modal{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center}
-.modal-content{background:#fff;padding:1rem;border-radius:8px;max-width:90%;width:320px}
-.modal-content button{display:block;width:100%;margin:0.4rem 0}
+.modal-content{background:linear-gradient(180deg,#ffffff,#f8fbff);padding:1rem;border-radius:12px;max-width:90%;width:360px;box-shadow:0 12px 36px rgba(18,52,85,0.18);transform:scale(0.96);opacity:0;transition:all 220ms ease}
+.modal.show .modal-content{transform:scale(1);opacity:1}
+.modal-content button{display:block;width:100%;margin:0.4rem 0;padding:0.6rem;border-radius:8px;border:0;background:#1e90ff;color:#fff;font-weight:600}
+
+button{cursor:pointer}
+
+/* subtle animations */
+.kid-action{transition:transform 220ms ease,opacity 220ms ease}
+.kid-action.enter{transform:translateY(6px);opacity:0}
+.kid-action.show{transform:none;opacity:1}
+
+/* confetti pieces */
+.confetti-piece{position:fixed;top:-10vh;width:10px;height:16px;opacity:0.95;border-radius:2px;pointer-events:none;transform-origin:center;animation:fall 2000ms linear forwards}
+@keyframes fall{
+	0%{transform:translateY(-10vh) rotate(0deg);opacity:1}
+	100%{transform:translateY(120vh) rotate(720deg);opacity:0.9}
+}
+
+/* star pulse */
+.star-pulse{animation:starPulse 900ms ease}
+@keyframes starPulse{0%{transform:scale(1)}50%{transform:scale(1.35)}100%{transform:scale(1)}}
+
+/* nicer level buttons */
+.level-pill{display:inline-block;background:linear-gradient(90deg,#e9f7ff,#eafaf1);border-radius:18px;padding:6px 10px;margin:4px 6px;border:1px solid rgba(0,0,0,0.04);transition:transform 160ms ease,box-shadow 160ms}
+.level-pill:hover{transform:translateY(-4px);box-shadow:0 8px 18px rgba(16,32,64,0.08)}
+
 
 /* celebrate */
 .celebrate{position:fixed;left:50%;top:20%;transform:translateX(-50%);background:linear-gradient(90deg,#ffefba,#ffe0f0);padding:1rem;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.2)}
