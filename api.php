@@ -63,7 +63,7 @@ if (count($segments) === 0) {
 if ($segments[0] === 'api') {
     header('Access-Control-Allow-Origin: *');
     header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
-    header('Access-Control-Allow-Headers: Content-Type');
+    header('Access-Control-Allow-Headers: Content-Type, X-CSRF-Token');
     if ($method === 'OPTIONS') exit;
 
     // current authenticated carer (from session)
@@ -183,8 +183,13 @@ if ($segments[0] === 'api') {
             if ($sent){
                 json(['ok'=>1,'sent'=>1]);
             } else {
-                // return reset URL/token for testing when SMTP not configured or send failed
-                json(['ok'=>1,'reset_url'=>$url,'token'=>$token]);
+                // In non-production, optionally return the reset token for testing when configured in debug
+                $ret = ['ok'=>1,'sent'=>0];
+                if (!empty($cfg['debug']['return_reset_token'])){
+                    $ret['reset_url'] = $url;
+                    $ret['token'] = $token;
+                }
+                json($ret);
             }
         }
 
@@ -285,9 +290,33 @@ if ($segments[0] === 'api') {
             $token = bin2hex(random_bytes(10));
             $sth = db()->prepare('INSERT INTO invites (kid_id, carer_email, token, created_at) VALUES (?, ?, ?, NOW())');
             $sth->execute([$d['kid_id'] ?? null, $d['carer_email'] ?? null, $token]);
-            // In production send email with PHPMailer; here return token and URL
             $url = $cfg['base_url'] . '/carer.php?invite=' . $token;
-            json(['token'=>$token,'url'=>$url]);
+            $sent = false;
+            if (!empty($cfg['smtp']['host']) && class_exists('\PHPMailer\PHPMailer\PHPMailer')){
+                try{
+                    $mail = new \PHPMailer\PHPMailer\PHPMailer(true);
+                    $mail->isSMTP();
+                    $mail->Host = $cfg['smtp']['host'];
+                    $mail->SMTPAuth = !empty($cfg['smtp']['user']);
+                    if (!empty($cfg['smtp']['user'])) $mail->Username = $cfg['smtp']['user'];
+                    if (!empty($cfg['smtp']['pass'])) $mail->Password = $cfg['smtp']['pass'];
+                    $mail->SMTPSecure = $cfg['smtp']['secure'] ?? 'tls';
+                    $mail->Port = $cfg['smtp']['port'] ?? 587;
+                    $mail->setFrom($cfg['smtp']['from_email'] ?? 'no-reply@localhost', $cfg['smtp']['from_name'] ?? 'Consequences');
+                    $mail->addAddress($d['carer_email']);
+                    $mail->isHTML(true);
+                    $mail->Subject = 'You are invited to Consequences';
+                    $mail->Body = "<p>You have been invited to join the Consequences app. Click the link to accept:</p><p><a href=\"{$url}\">Accept invite</a></p>";
+                    $mail->AltBody = "Accept invite: {$url}";
+                    $mail->send();
+                    $sent = true;
+                }catch(Exception $e){
+                    // don't leak details
+                    $sent = false;
+                }
+            }
+            // Do not return the token in production. Return ok and whether email sent.
+            json(['ok'=>1,'sent'=> $sent ? 1 : 0]);
         }
     }
 

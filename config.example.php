@@ -21,4 +21,9 @@ return [
         'from_email' => 'no-reply@yourdomain.com',
         'from_name' => 'Consequences App',
     ],
+    // Debug/testing options
+    'debug' => [
+        // if true, API will return password reset tokens in responses for testing only
+        'return_reset_token' => false,
+    ],
 ];
