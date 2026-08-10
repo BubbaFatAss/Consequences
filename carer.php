@@ -31,6 +31,12 @@ $cfg = require __DIR__ . '/config.php';
           </select>
         </label>
         <input name="stars_value" type="number" placeholder="Stars for passing">
+        <div id="levels-block">
+          <h3>Consequence Levels</h3>
+          <div id="levels-list"></div>
+          <button id="add-level" type="button">Add Level</button>
+          <p class="muted">Levels are ordered (top = worst/lowest, bottom = best/highest) — you can add multiple.</p>
+        </div>
         <button>Create</button>
       </form>
     </section>

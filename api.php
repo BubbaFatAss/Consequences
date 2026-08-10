@@ -59,7 +59,14 @@ if ($segments[0] === 'api') {
             $kid_id = $_GET['kid_id'] ?? null;
             $q = 'SELECT * FROM actions' . ($kid_id ? ' WHERE kid_id = ' . ((int)$kid_id) : '');
             $sth = db()->query($q);
-            json($sth->fetchAll());
+            $actions = $sth->fetchAll();
+            // fetch levels for each action
+            foreach($actions as &$a){
+                $ls = db()->prepare('SELECT id,label,delta_stars,description,position FROM action_levels WHERE action_id = ? ORDER BY position ASC');
+                $ls->execute([$a['id']]);
+                $a['levels'] = $ls->fetchAll();
+            }
+            json($actions);
         }
         if ($method === 'POST') {
             $d = get_json();
@@ -75,7 +82,16 @@ if ($segments[0] === 'api') {
                 !empty($d['ongoing']) ? 1 : 0,
                 in_array($d['auto_result'] ?? 'none', ['none','pass','fail']) ? $d['auto_result'] : 'none',
             ]);
-            json(['id' => db()->lastInsertId()]);
+            $action_id = db()->lastInsertId();
+            // insert levels if provided
+            if (!empty($d['levels']) && is_array($d['levels'])){
+                $pos = 0;
+                $ins = db()->prepare('INSERT INTO action_levels (action_id,label,delta_stars,description,position,created_at) VALUES (?, ?, ?, ?, ?, NOW())');
+                foreach($d['levels'] as $lvl){
+                    $ins->execute([$action_id, $lvl['label'] ?? '', $lvl['delta_stars'] ?? 0, $lvl['description'] ?? null, $pos++]);
+                }
+            }
+            json(['id' => $action_id]);
         }
     }
 
@@ -149,9 +165,37 @@ if ($segments[0] === 'api') {
         // POST { action_id, status } status=passed|failed
         if ($method === 'POST') {
             $d = get_json();
-            if (!in_array($d['status'] ?? '', ['passed','failed'])) json(['error'=>'invalid status']);
+            $status = $d['status'] ?? '';
+            if (!in_array($status, ['passed','failed'])) json(['error'=>'invalid status']);
+            $action_id = $d['action_id'] ?? null;
+            $kid_id = $d['kid_id'] ?? null;
+            // update action status
             $sth = db()->prepare('UPDATE actions SET status = ?, updated_at = NOW() WHERE id = ?');
-            $sth->execute([$d['status'], $d['action_id']]);
+            $sth->execute([$status, $action_id]);
+
+            // if a level was provided and it's a pass, apply delta_stars
+            if ($status === 'passed' && !empty($d['level_id'])){
+                $lvl = db()->prepare('SELECT id,label,delta_stars FROM action_levels WHERE id = ? AND action_id = ?');
+                $lvl->execute([$d['level_id'], $action_id]);
+                $l = $lvl->fetch();
+                if ($l){
+                    // insert stars record if delta is non-zero
+                    $delta = (int)$l['delta_stars'];
+                    if ($delta !== 0 && $kid_id){
+                        $ins = db()->prepare('INSERT INTO stars (kid_id, carer_id, value, reason, created_at) VALUES (?, ?, ?, ?, NOW())');
+                        $reason = 'Applied level: ' . $l['label'];
+                        // carer_id unknown here; allow null
+                        $ins->execute([$kid_id, null, $delta, $reason]);
+                    }
+                }
+            }
+
+            // record feedback row for kid if provided
+            if ($kid_id){
+                $fb = db()->prepare('INSERT INTO action_feedback (action_id,kid_id,feedback,created_at) VALUES (?, ?, ?, NOW())');
+                $fb->execute([$action_id, $kid_id, $status === 'passed' ? 'pass' : 'fail']);
+            }
+
             json(['ok'=>1]);
         }
     }

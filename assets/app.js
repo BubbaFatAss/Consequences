@@ -44,6 +44,15 @@ document.addEventListener('DOMContentLoaded', ()=>{
     fd.forEach((v,k)=> obj[k]=v);
     obj.ongoing = createAction.ongoing.checked ? 1 : 0;
     obj.auto_result = fd.get('auto_result') || 'none';
+    // collect levels from UI
+    const levels = [];
+    document.querySelectorAll('#levels-list .level-row').forEach((row, idx)=>{
+      const label = row.querySelector('[name="level_label"]').value;
+      const ds = parseInt(row.querySelector('[name="level_delta"]').value || '0', 10);
+      const desc = row.querySelector('[name="level_desc"]').value;
+      if (label) levels.push({label, delta_stars: ds, description: desc, position: idx});
+    });
+    if (levels.length) obj.levels = levels;
     const r = await api('actions',{method:'POST', body:JSON.stringify(obj)});
     alert('Created action '+ r.id);
     loadActions();
@@ -56,7 +65,16 @@ document.addEventListener('DOMContentLoaded', ()=>{
     el.innerHTML = '';
     actions.forEach(a=>{
       const li = document.createElement('li');
-      li.textContent = `[${a.status}] (${a.kid_id}) ${a.title} - +${a.positive} / -${a.negative}`;
+      li.innerHTML = `<strong>[${a.status}] (${a.kid_id}) ${a.title}</strong><div>${a.positive ? '<em>+ ' + a.positive + '</em> ' : ''}${a.negative ? '<em>- ' + a.negative + '</em>' : ''}</div>`;
+      if (a.levels && a.levels.length){
+        const ul = document.createElement('ol');
+        a.levels.forEach(l=>{
+          const li2 = document.createElement('li');
+          li2.innerHTML = `<strong>${l.label}</strong> (${l.delta_stars >= 0 ? '+'+l.delta_stars : l.delta_stars} stars) <div>${l.description || ''}</div>`;
+          ul.appendChild(li2);
+        });
+        li.appendChild(ul);
+      }
       el.appendChild(li);
     });
   }

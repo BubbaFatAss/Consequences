@@ -5,3 +5,20 @@ input,textarea,button{display:block;width:100%;margin:0.5rem 0;padding:0.6rem}
 #kid-actions li{background:#fff;border-radius:8px;padding:1rem;margin:0.5rem 0;box-shadow:0 2px 6px rgba(0,0,0,0.06)}
 .kid{padding:1rem}
 #stars{font-size:1.25rem;margin:1rem 0}
+
+/* kid UI */
+.kid-action{background:#fff;padding:0.75rem;border-radius:8px;margin:0.5rem 0}
+.action-title{font-weight:600}
+.action-expires{font-size:0.9rem;color:#666}
+.action-levels{margin:0.5rem 0}
+.level-pill{display:inline-block;background:#eef;border-radius:16px;padding:4px 8px;margin:2px 4px}
+
+/* modal */
+.modal{position:fixed;left:0;top:0;right:0;bottom:0;background:rgba(0,0,0,0.4);display:flex;align-items:center;justify-content:center}
+.modal-content{background:#fff;padding:1rem;border-radius:8px;max-width:90%;width:320px}
+.modal-content button{display:block;width:100%;margin:0.4rem 0}
+
+/* celebrate */
+.celebrate{position:fixed;left:50%;top:20%;transform:translateX(-50%);background:linear-gradient(90deg,#ffefba,#ffe0f0);padding:1rem;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,0.2)}
+.celebrate .confetti{font-size:2rem}
+

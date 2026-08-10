@@ -24,6 +24,22 @@ $cfg = require __DIR__ . '/config.php';
       <div id="stars">Stars: <span id="star-count">0</span></div>
       <ul id="kid-actions"></ul>
     </section>
+    
+      <!-- simple modal for choosing level when marking passed -->
+      <div id="level-modal" class="modal" style="display:none;">
+        <div class="modal-content">
+          <h3 id="modal-action-title">Choose how well you did</h3>
+          <div id="modal-levels"></div>
+          <div class="modal-buttons">
+            <button id="modal-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    
+      <div id="celebrate" class="celebrate" style="display:none;">
+        <div class="confetti">🎉</div>
+        <div id="celebrate-text"></div>
+      </div>
   </main>
 </body>
 </html>

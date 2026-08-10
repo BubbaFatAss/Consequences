@@ -87,3 +87,17 @@ CREATE TABLE IF NOT EXISTS action_feedback (
   FOREIGN KEY (action_id) REFERENCES actions(id) ON DELETE CASCADE
 );
 
+-- Per-action consequence levels (ordered). Example: Really bad, Bad, Somewhat Good, Really Good
+CREATE TABLE IF NOT EXISTS action_levels (
+  id INT AUTO_INCREMENT PRIMARY KEY,
+  action_id INT NOT NULL,
+  label VARCHAR(255) NOT NULL,
+  delta_stars INT DEFAULT 0,
+  description TEXT,
+  position INT DEFAULT 0,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (action_id) REFERENCES actions(id) ON DELETE CASCADE
+);
+
+-- If you already have an actions table, add this table and use API to create levels. No ALTER to actions required.
+
