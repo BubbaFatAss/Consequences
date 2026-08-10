@@ -1,0 +1,8 @@
+config.php
+/.env
+/.env.local
+/.env.*.local
+uploads/
+/.vscode/
+node_modules/
+vendor/
