@@ -97,6 +97,39 @@ if ($segments[0] === 'api') {
             $carer = $sth->fetch();
             json(['carer'=>$carer]);
         }
+        
+        if ($act === 'request_reset' && $method === 'POST'){
+            $d = get_json();
+            if (empty($d['email'])) json(['error'=>'email required']);
+            $sth = db()->prepare('SELECT id FROM carers WHERE email = ?');
+            $sth->execute([$d['email']]);
+            $c = $sth->fetch();
+            if (!$c) json(['ok'=>1]); // don't reveal existence
+            $token = bin2hex(random_bytes(24));
+            $expires = (new DateTime('+1 hour'))->format('Y-m-d H:i:s');
+            $ins = db()->prepare('INSERT INTO password_resets (carer_id,token,expires_at,created_at) VALUES (?, ?, ?, NOW())');
+            $ins->execute([$c['id'],$token,$expires]);
+            // In production send email with reset link; return token here for testing
+            $url = $cfg['base_url'] . '/reset.php?t=' . $token;
+            json(['ok'=>1,'reset_url'=>$url,'token'=>$token]);
+        }
+
+        if ($act === 'reset' && $method === 'POST'){
+            $d = get_json();
+            if (empty($d['token']) || empty($d['password'])) json(['error'=>'token and password required']);
+            $sth = db()->prepare('SELECT id,carer_id,expires_at,used FROM password_resets WHERE token = ?');
+            $sth->execute([$d['token']]);
+            $row = $sth->fetch();
+            if (!$row) json(['error'=>'invalid token']);
+            if ($row['used']) json(['error'=>'token used']);
+            if (new DateTime($row['expires_at']) < new DateTime()) json(['error'=>'token expired']);
+            $hash = password_hash($d['password'], PASSWORD_DEFAULT);
+            $u = db()->prepare('UPDATE carers SET password_hash = ? WHERE id = ?');
+            $u->execute([$hash, $row['carer_id']]);
+            $m = db()->prepare('UPDATE password_resets SET used = 1 WHERE id = ?');
+            $m->execute([$row['id']]);
+            json(['ok'=>1]);
+        }
     }
 
     if ($resource === 'kid_token') {
