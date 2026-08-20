@@ -25,6 +25,53 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(16));
 }
 
+// ---------- Auth & sanitization helpers ----------
+function require_auth(){
+    if (empty($_SESSION['carer_id'])){
+        http_response_code(401);
+        json(['error'=>'unauthenticated']);
+    }
+}
+
+function get_current_carer(){
+    static $carer = null;
+    if ($carer) return $carer;
+    if (empty($_SESSION['carer_id'])) return null;
+    $sth = db()->prepare('SELECT id,name,email,is_primary FROM carers WHERE id = ?');
+    $sth->execute([$_SESSION['carer_id']]);
+    $carer = $sth->fetch();
+    return $carer ?: null;
+}
+
+function sanitize_str($s, $max = 1024){
+    $s = trim((string)($s ?? ''));
+    if ($max) $s = mb_substr($s, 0, $max);
+    return $s;
+}
+
+function validate_email($email){
+    $email = filter_var(trim((string)$email), FILTER_SANITIZE_EMAIL);
+    return filter_var($email, FILTER_VALIDATE_EMAIL) ? $email : false;
+}
+
+function validate_int($v, $default = null){
+    if ($v === null) return $default;
+    if (is_int($v)) return $v;
+    if (is_string($v) && preg_match('/^-?\d+$/', $v)) return (int)$v;
+    return $default;
+}
+
+function mime_to_ext($mime){
+    $map = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/gif' => 'gif',
+        'image/webp' => 'webp',
+        'application/pdf' => 'pdf',
+    ];
+    return $map[$mime] ?? null;
+}
+
 $method = $_SERVER['REQUEST_METHOD'];
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 $base = parse_url($cfg['base_url'], PHP_URL_PATH) ?: '/';
@@ -95,13 +142,15 @@ if ($segments[0] === 'api') {
             json($sth->fetchAll());
         }
         if ($method === 'POST') {
-            if (!$current_carer) json(['error'=>'unauthenticated']);
-            if (!current_carer_is_primary()) json(['error'=>'forbidden','message'=>'primary carer required']);
+            require_auth();
+            $carer = get_current_carer();
+            if (empty($carer['is_primary'])) json(['error'=>'forbidden','message'=>'primary carer required']);
             require_csrf();
             $data = get_json();
+            $name = sanitize_str($data['name'] ?? 'Kid', 128);
             $sth = db()->prepare('INSERT INTO kids (name, token, created_at) VALUES (?, ?, NOW())');
             $token = bin2hex(random_bytes(8));
-            $sth->execute([$data['name'] ?? 'Kid', $token]);
+            $sth->execute([$name, $token]);
             json(['id' => db()->lastInsertId(), 'token' => $token]);
         }
     }
@@ -110,29 +159,33 @@ if ($segments[0] === 'api') {
         $act = $segments[2] ?? '';
         if ($act === 'register' && $method === 'POST') {
             $d = get_json();
-            if (empty($d['email']) || empty($d['password'])) json(['error'=>'email and password required']);
+            $email = validate_email($d['email'] ?? '');
+            if (!$email || empty($d['password'])) json(['error'=>'email and password required']);
             // check exists
             $sth = db()->prepare('SELECT id FROM carers WHERE email = ?');
-            $sth->execute([$d['email']]);
+            $sth->execute([$email]);
             if ($sth->fetch()) json(['error'=>'email exists']);
             $hash = password_hash($d['password'], PASSWORD_DEFAULT);
+            $name = sanitize_str($d['name'] ?? '', 128);
             $ins = db()->prepare('INSERT INTO carers (name,email,password_hash,is_primary,created_at) VALUES (?, ?, ?, ?, NOW())');
-            $ins->execute([$d['name'] ?? '', $d['email'], $hash, !empty($d['is_primary'])?1:0]);
+            $ins->execute([$name, $email, $hash, !empty($d['is_primary'])?1:0]);
             $id = db()->lastInsertId();
             $_SESSION['carer_id'] = $id;
-            json(['id'=>$id,'email'=>$d['email']]);
+            json(['id'=>$id,'email'=>$email]);
         }
 
         if ($act === 'login' && $method === 'POST') {
             $d = get_json();
-            if (empty($d['email']) || empty($d['password'])) json(['error'=>'email and password required']);
+            $email = validate_email($d['email'] ?? '');
+            if (!$email || empty($d['password'])) json(['error'=>'email and password required']);
             $sth = db()->prepare('SELECT id,name,email,password_hash,is_primary FROM carers WHERE email = ?');
-            $sth->execute([$d['email']]);
+            $sth->execute([$email]);
             $carer = $sth->fetch();
             if (!$carer || empty($carer['password_hash']) || !password_verify($d['password'], $carer['password_hash'])){
                 json(['error'=>'invalid credentials']);
             }
-            // login
+            // login: regenerate session id to prevent fixation
+            session_regenerate_id(true);
             $_SESSION['carer_id'] = $carer['id'];
             json(['id'=>$carer['id'],'name'=>$carer['name'],'email'=>$carer['email'],'is_primary'=>$carer['is_primary']]);
         }
@@ -161,9 +214,10 @@ if ($segments[0] === 'api') {
         
         if ($act === 'request_reset' && $method === 'POST'){
             $d = get_json();
-            if (empty($d['email'])) json(['error'=>'email required']);
+            $email = validate_email($d['email'] ?? '');
+            if (!$email) json(['error'=>'email required']);
             $sth = db()->prepare('SELECT id FROM carers WHERE email = ?');
-            $sth->execute([$d['email']]);
+            $sth->execute([$email]);
             $c = $sth->fetch();
             if (!$c) json(['ok'=>1]); // don't reveal existence
             $token = bin2hex(random_bytes(24));
@@ -204,8 +258,9 @@ if ($segments[0] === 'api') {
     if ($resource === 'kid_token') {
         // POST { token }
         $data = get_json();
+        $token = sanitize_str($data['token'] ?? '', 64);
         $sth = db()->prepare('SELECT id,name FROM kids WHERE token = ?');
-        $sth->execute([$data['token'] ?? '']);
+        $sth->execute([$token]);
         $kid = $sth->fetch();
         if (!$kid) { json(['error' => 'invalid token']); }
         // extend cookie via response (front-end will save token)
@@ -214,10 +269,15 @@ if ($segments[0] === 'api') {
 
     if ($resource === 'actions') {
         if ($method === 'GET') {
-            $kid_id = $_GET['kid_id'] ?? null;
-            $q = 'SELECT * FROM actions' . ($kid_id ? ' WHERE kid_id = ' . ((int)$kid_id) : '');
-            $sth = db()->query($q);
-            $actions = $sth->fetchAll();
+            $kid_id = validate_int($_GET['kid_id'] ?? null);
+            if ($kid_id){
+                $sth = db()->prepare('SELECT * FROM actions WHERE kid_id = ?');
+                $sth->execute([$kid_id]);
+                $actions = $sth->fetchAll();
+            } else {
+                $sth = db()->query('SELECT * FROM actions');
+                $actions = $sth->fetchAll();
+            }
             // fetch levels for each action
             foreach($actions as &$a){
                 $ls = db()->prepare('SELECT id,label,delta_stars,description,position FROM action_levels WHERE action_id = ? ORDER BY position ASC');
@@ -227,21 +287,30 @@ if ($segments[0] === 'api') {
             json($actions);
         }
         if ($method === 'POST') {
-            if (!$current_carer) json(['error'=>'unauthenticated']);
-            if (!current_carer_is_primary()) json(['error'=>'forbidden','message'=>'primary carer required']);
+            require_auth();
+            $carer = get_current_carer();
+            if (empty($carer['is_primary'])) json(['error'=>'forbidden','message'=>'primary carer required']);
             require_csrf();
             $d = get_json();
+            $kid_id = validate_int($d['kid_id'] ?? null);
+            $title = sanitize_str($d['title'] ?? '', 255);
+            $positive = sanitize_str($d['positive'] ?? '', 1024);
+            $negative = sanitize_str($d['negative'] ?? '', 1024);
+            $end_date = sanitize_str($d['end_date'] ?? null, 64) ?: null;
+            $stars_value = validate_int($d['stars_value'] ?? 0, 0);
+            $ongoing = !empty($d['ongoing']) ? 1 : 0;
+            $auto_result = in_array($d['auto_result'] ?? 'none', ['none','pass','fail']) ? $d['auto_result'] : 'none';
             $sth = db()->prepare('INSERT INTO actions (kid_id, carer_id, title, positive, negative, end_date, stars_value, ongoing, auto_result, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())');
             $sth->execute([
-                $d['kid_id'] ?? null,
-                $current_carer,
-                $d['title'] ?? '',
-                $d['positive'] ?? '',
-                $d['negative'] ?? '',
-                $d['end_date'] ?? null,
-                $d['stars_value'] ?? 0,
-                !empty($d['ongoing']) ? 1 : 0,
-                in_array($d['auto_result'] ?? 'none', ['none','pass','fail']) ? $d['auto_result'] : 'none',
+                $kid_id,
+                $carer['id'],
+                $title,
+                $positive,
+                $negative,
+                $end_date,
+                $stars_value,
+                $ongoing,
+                $auto_result,
             ]);
             $action_id = db()->lastInsertId();
             // insert levels if provided
@@ -262,41 +331,51 @@ if ($segments[0] === 'api') {
             json($sth->fetchAll());
         }
         if ($method === 'POST') {
-            if (!$current_carer) json(['error'=>'unauthenticated']);
-            if (!current_carer_is_primary()) json(['error'=>'forbidden','message'=>'primary carer required']);
+            require_auth();
+            $carer = get_current_carer();
+            if (empty($carer['is_primary'])) json(['error'=>'forbidden','message'=>'primary carer required']);
             require_csrf();
             $d = get_json();
+            $name = sanitize_str($d['name'] ?? '', 128);
+            $email = validate_email($d['email'] ?? '');
+            if (!$email) json(['error'=>'invalid email']);
             $sth = db()->prepare('INSERT INTO carers (name,email,is_primary,created_at) VALUES (?, ?, ?, NOW())');
-            $sth->execute([$d['name'] ?? '', $d['email'] ?? null, !empty($d['is_primary'])?1:0]);
+            $sth->execute([$name, $email, !empty($d['is_primary'])?1:0]);
             json(['id'=>db()->lastInsertId()]);
         }
     }
 
     if ($resource === 'invites') {
         if ($method === 'POST') {
-            if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_auth();
             require_csrf();
             $d = get_json();
+            $kid_id = validate_int($d['kid_id'] ?? null);
+            $email = validate_email($d['carer_email'] ?? '');
+            if (!$email) json(['error'=>'invalid email']);
             $token = bin2hex(random_bytes(10));
             $sth = db()->prepare('INSERT INTO invites (kid_id, carer_email, token, created_at) VALUES (?, ?, ?, NOW())');
-            $sth->execute([$d['kid_id'] ?? null, $d['carer_email'] ?? null, $token]);
-            $url = $cfg['base_url'] . '/carer.php?invite=' . $token;
+            $sth->execute([$kid_id, $email, $token]);
+            $url = rtrim($cfg['base_url'],'/') . '/carer.php?invite=' . $token;
             require_once __DIR__ . '/lib/mailer_queue.php';
             $subject = 'You are invited to Consequences';
             $body = "<p>You have been invited to join the Consequences app. Click the link to accept:</p><p><a href=\"{$url}\">Accept invite</a></p>";
             $alt = "Accept invite: {$url}";
-            $eid = enqueue_email($d['carer_email'], $subject, $body, $alt, null);
+            $eid = enqueue_email($email, $subject, $body, $alt, null);
             json(['ok'=>1,'queued'=> (bool)$eid]);
         }
     }
 
     if ($resource === 'stars') {
         if ($method === 'POST') {
-            if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_auth();
             require_csrf();
             $d = get_json();
+            $kid_id = validate_int($d['kid_id'] ?? null);
+            $value = validate_int($d['value'] ?? 0, 0);
+            $reason = sanitize_str($d['reason'] ?? '', 512);
             $sth = db()->prepare('INSERT INTO stars (kid_id, carer_id, value, reason, created_at) VALUES (?, ?, ?, ?, NOW())');
-            $sth->execute([$d['kid_id'] ?? null, $current_carer, $d['value'] ?? 0, $d['reason'] ?? null]);
+            $sth->execute([$kid_id, $_SESSION['carer_id'] ?? null, $value, $reason]);
             json(['id'=>db()->lastInsertId()]);
         }
         if ($method === 'GET') {
@@ -310,11 +389,14 @@ if ($segments[0] === 'api') {
 
     if ($resource === 'chats') {
         if ($method === 'POST') {
-            if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_auth();
             require_csrf();
             $d = get_json();
+            $action_id = validate_int($d['action_id'] ?? null);
+            $message = sanitize_str($d['message'] ?? '', 2000);
+            $attachment = sanitize_str($d['attachment'] ?? null, 255);
             $sth = db()->prepare('INSERT INTO chats (action_id, carer_id, message, attachment, created_at) VALUES (?, ?, ?, ?, NOW())');
-            $sth->execute([$d['action_id'] ?? null, $current_carer, $d['message'] ?? null, $d['attachment'] ?? null]);
+            $sth->execute([$action_id, $_SESSION['carer_id'] ?? null, $message, $attachment]);
             json(['id'=>db()->lastInsertId()]);
         }
         if ($method === 'GET') {
@@ -329,8 +411,11 @@ if ($segments[0] === 'api') {
     if ($resource === 'feedback') {
         if ($method === 'POST') {
             $d = get_json();
+            $action_id = validate_int($d['action_id'] ?? null);
+            $kid_id = validate_int($d['kid_id'] ?? null);
+            $feedback = sanitize_str($d['feedback'] ?? '', 2000);
             $sth = db()->prepare('INSERT INTO action_feedback (action_id, kid_id, feedback, created_at) VALUES (?, ?, ?, NOW())');
-            $sth->execute([$d['action_id'] ?? null, $d['kid_id'] ?? null, $d['feedback'] ?? null]);
+            $sth->execute([$action_id, $kid_id, $feedback]);
             json(['id'=>db()->lastInsertId()]);
         }
     }
@@ -339,25 +424,26 @@ if ($segments[0] === 'api') {
         // POST { action_id, status } status=passed|failed
         if ($method === 'POST') {
             $d = get_json();
-            $status = $d['status'] ?? '';
+            $status = sanitize_str($d['status'] ?? '', 16);
             if (!in_array($status, ['passed','failed'])) json(['error'=>'invalid status']);
-            $action_id = $d['action_id'] ?? null;
-            $kid_id = $d['kid_id'] ?? null;
+            $action_id = validate_int($d['action_id'] ?? null);
+            $kid_id = validate_int($d['kid_id'] ?? null);
             // update action status
             $sth = db()->prepare('UPDATE actions SET status = ?, updated_at = NOW() WHERE id = ?');
             $sth->execute([$status, $action_id]);
 
             // if a level was provided and it's a pass, apply delta_stars
             if ($status === 'passed' && !empty($d['level_id'])){
+                $level_id = validate_int($d['level_id'] ?? null);
                 $lvl = db()->prepare('SELECT id,label,delta_stars FROM action_levels WHERE id = ? AND action_id = ?');
-                $lvl->execute([$d['level_id'], $action_id]);
+                $lvl->execute([$level_id, $action_id]);
                 $l = $lvl->fetch();
                 if ($l){
                     // insert stars record if delta is non-zero
                     $delta = (int)$l['delta_stars'];
                     if ($delta !== 0 && $kid_id){
                         $ins = db()->prepare('INSERT INTO stars (kid_id, carer_id, value, reason, created_at) VALUES (?, ?, ?, ?, NOW())');
-                        $reason = 'Applied level: ' . $l['label'];
+                        $reason = 'Applied level: ' . sanitize_str($l['label'], 255);
                         // carer_id unknown here; allow null
                         $ins->execute([$kid_id, null, $delta, $reason]);
                     }
@@ -376,7 +462,7 @@ if ($segments[0] === 'api') {
 
     if ($resource === 'upload') {
         if ($method === 'POST') {
-            if (!$current_carer) json(['error'=>'unauthenticated']);
+            require_auth();
             require_csrf();
             if (empty($_FILES['file'])) json(['error' => 'no file']);
             $up = $_FILES['file'];
@@ -388,7 +474,7 @@ if ($segments[0] === 'api') {
             $mime = $finfo->file($up['tmp_name']);
             $allowed = $cfg['upload']['allowed_types'] ?? ['image/jpeg','image/png','image/gif'];
             if (!in_array($mime, $allowed)) json(['error'=>'invalid file type']);
-            $ext = pathinfo($up['name'], PATHINFO_EXTENSION);
+            $ext = mime_to_ext($mime) ?? pathinfo($up['name'], PATHINFO_EXTENSION);
             $name = bin2hex(random_bytes(8)) . '.' . $ext;
             // store outside webroot in storage/uploads
             $storage = __DIR__ . '/storage/uploads';
@@ -401,7 +487,7 @@ if ($segments[0] === 'api') {
             $secret = $cfg['secret_key'] ?? null;
             if (!$secret) json(['error'=>'server_not_configured']);
             $sig = hash_hmac('sha256', $name . '|' . $expires, $secret);
-            $download = $cfg['base_url'] . '/download.php?file=' . urlencode($name) . '&expires=' . $expires . '&sig=' . $sig;
+            $download = rtrim($cfg['base_url'],'/') . '/download.php?file=' . urlencode($name) . '&expires=' . $expires . '&sig=' . $sig;
             json(['url' => $download]);
         }
     }
